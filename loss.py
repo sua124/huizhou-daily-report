@@ -55,13 +55,16 @@ LOSS_TYPE_NAMES = {1: "品项报损", 2: "菜品报损", 3: "留样报损", 4: "
 def loss_top5(client, ds, store_id):
     """损耗前5（品名 + 金额含税）
 
-    口径（2026-11-25 老板要求新增）：
-    - 取当天创建的报损单（/admin/scm_product_stock_verify/loss，created_at 日期=当天，
-      loss_amount>0），逐单拉明细（/detail 的 cont 字段）；
+    口径（2026-12-05 修正：与后台「门店报损汇总」对齐）：
+    - 日期归属改用 arrival_at（到货/报损日期），与后台报损汇总页一致。
+      此前用 created_at（单据创建时间）导致跨零点创建的单归错日：
+      例 12-03 后台=735464/735399/735397/735372，日报却=734853 顶替了 735464，
+      出现「凉拌三文鱼后台没有 / 后台有猪颈肉」的错位。
+      arrival_at 为空时回退 created_at。
+    - 翻页按 created_at 列表顺序遍历到底（arrival_at 非单调，不能提前 break），
+      逐单筛选 arrival_at 日期=目标日、loss_amount>0；
     - 按商品名聚合「含税金额」= 明细里的 original_amount（含税单价×数量，原价口径），
-      无含税价时退回 loss_price（不含税）；
-    - 注意：与 lossStatistics 的官方损耗总额日期归属有差异（官方按库存口径），
-      本接口用于「当日哪些损耗最多」的排行展示，不作红线判定。
+      无含税价时退回 loss_price（不含税）。
     返回 {'top5': [{'name','amount','num','reason'}...], 'total': 当日含税合计, 'orders': 单数}
     reason = 该品名金额占比最高的报损类型（品项/菜品/留样/试味/培训/供货异常/餐具报损）
     """
@@ -73,15 +76,13 @@ def loss_top5(client, ds, store_id):
         lst = r.get("data") or []
         if not lst:
             break
-        done = False
         for x in lst:
-            day = (x.get("created_at") or "")[:10]
-            if day < ds:          # 列表按 created_at 倒序，越过目标日即可停
-                done = True
-                break
+            # 后台「门店报损汇总」按到货/报损日期 arrival_at 归属；回退 created_at
+            day = (x.get("arrival_at") or x.get("created_at") or "")[:10]
             if day == ds and float(x.get("loss_amount") or 0) > 0:
                 orders.append(x)
-        if done or len(lst) < 200:
+        # arrival_at 非单调，不能按日期提前 break；翻到末页为止
+        if len(lst) < 200:
             break
         page += 1
         if page > 20:
