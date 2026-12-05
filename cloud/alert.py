@@ -52,7 +52,26 @@ def main():
             missing = open(mp, encoding="utf-8").read().strip()
         except Exception:
             missing = ""
-    if missing:
+    # 空数据闸拦截：把 daily_report.py 写下的原因原样带进告警，
+    # 老板一眼看出是"数据没结算所以没出图"，而不是当成普通报错。
+    empty = ""
+    ep = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                      "output", "_empty_guard.txt")
+    if os.path.exists(ep):
+        try:
+            empty = open(ep, encoding="utf-8").read().strip()
+        except Exception:
+            empty = ""
+
+    if empty:
+        text = (
+            f"### {LABEL}日报已拦截（未出图）\n\n"
+            f"- 原因：{empty}\n"
+            f"- 处理：已主动拒绝出图，避免空日报发到群里。数据结算完成后会随下一次"
+            f"定时自动补上；如需立即补发可让小的手动跑。\n"
+            f"- 运行记录：{link}"
+        )
+    elif missing:
         text = (
             f"### {LABEL}日报有图片未确认送达\n\n"
             f"- 日期：{today}\n"

@@ -318,6 +318,32 @@ def pull(target_date=None, lookback=14):
             f"[严重] 目标日 {tgt.isoformat()} 无营业数据（实际最后一天 {got}），"
             f"拒绝生成日报，避免拿旧日期的图冒充推送")
 
+    # 空数据闸（2026-12-05）：目标日"有行"但营业额和订单数都是 0 —— 典型是营业
+    # 尚未结束、或后台还没日结，接口只回了骨架（12-05 早上误跑就出了实收 0 的空图）。
+    # 直接拒绝出图；退出码 78 = 数据未就绪，云端识别后不重试、立即告警。
+    # 老板口径：营收或订单数为 0 即拒（任一为 0 就拦），避免空日报混进群。
+    _last = rows[-1]
+    _rev = float(_last.get("revenue") or 0)
+    _ord = float(_last.get("orders") or 0)
+    _guard = os.path.join(OUT, "_empty_guard.txt")
+    if _rev <= 0 or _ord <= 0:
+        _why = (f"目标日 {tgt.isoformat()} 拉到空数据：营业额 {_rev:,.2f} 元、"
+                f"订单 {_ord:g} 单（多为营业未结束或后台尚未日结）")
+        print(f"[严重] {_why}，拒绝出图", file=sys.stderr)
+        try:
+            os.makedirs(OUT, exist_ok=True)
+            with open(_guard, "w", encoding="utf-8") as f:
+                f.write(_why)
+        except Exception:
+            pass
+        raise SystemExit(78)
+    # 数据正常则清掉上次残留的拦截标记（本地 output 会复用，云端每次全新）
+    if os.path.exists(_guard):
+        try:
+            os.remove(_guard)
+        except Exception:
+            pass
+
     path = os.path.join(DATA, f"report_{tgt.isoformat()}.json")
     json.dump(rows, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     return path, rows

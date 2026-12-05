@@ -165,7 +165,15 @@ jobs:
           # 生成失败不再只重试一次，改为每 5 分钟重试、最多 6 次（覆盖 30 分钟）
           ok=0
           for i in 1 2 3 4 5 6; do
-            if python daily_report.py $D; then ok=1; break; fi
+            python daily_report.py $D
+            rc=$?
+            if [ "$rc" = "0" ]; then ok=1; break; fi
+            # 78 = 空数据闸拦截（营收或订单为 0）：数据根本没结算，重试也白等，
+            # 立即止步交给失败告警说清楚原因，绝不让空日报混进群。
+            if [ "$rc" = "78" ]; then
+              echo "::error::空数据闸拦截（营收或订单为 0），拒绝出图，立即告警不重试"
+              exit 78
+            fi
             if [ "$i" = "6" ]; then
               echo "::error::连续 6 次生成失败，放弃本次日报"
               exit 1
