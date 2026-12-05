@@ -126,6 +126,12 @@ jobs:
         run: |
           DAY=$(TZ=Asia/Shanghai date +%F)
           if [ -n "${{ github.event.inputs.date }}" ]; then DAY="${{ github.event.inputs.date }}"; fi
+          # 与生成步骤同款：定时触发且凌晨执行时，目标日回退昨天，避免锁写错日期
+          if [ -z "${{ github.event.inputs.date }}" ] && [ "${{ github.event_name }}" = "schedule" ]; then
+            BH=$(TZ=Asia/Shanghai date +%H)
+            if [ "$BH" -lt 12 ]; then DAY=$(TZ=Asia/Shanghai date -d yesterday +%F); fi
+          fi
+          echo "RPT_DATE=$DAY" >> "$GITHUB_ENV"
           git fetch -q origin main || true
           if git cat-file -e "origin/main:reports/.sent-$DAY" 2>/dev/null; then
             echo "skip=1" >> "$GITHUB_OUTPUT"
@@ -142,7 +148,19 @@ jobs:
           MODA_PASSWORD: ${{ secrets.MODA_PASSWORD }}
         run: |
           D="${{ github.event.inputs.date }}"
-          if [ -z "$D" ]; then D=$(TZ=Asia/Shanghai date +%F); fi
+          if [ -z "$D" ]; then
+            # 2026-12-05 教训：GitHub 把昨晚 21:30 的任务延迟到今天凌晨 3~6 点才创建，
+            # 此时 date +%F 已翻到次日 → 拉今天（还没营业）的数据必然失败。
+            # 定时触发且北京时间在中午之前，说明是昨晚延迟过来的任务，目标日取昨天。
+            BH=$(TZ=Asia/Shanghai date +%H)
+            if [ "$BH" -lt 12 ]; then
+              D=$(TZ=Asia/Shanghai date -d yesterday +%F)
+              echo "::notice::定时任务延迟到凌晨（北京 $BH 点）执行，目标日回退为昨天 $D"
+            else
+              D=$(TZ=Asia/Shanghai date +%F)
+            fi
+          fi
+          echo "RPT_DATE=$D" >> "$GITHUB_ENV"
           # 2026-11-29 加固：后台日结时点不稳（周末 9 点曾查不到前一天数据），
           # 生成失败不再只重试一次，改为每 5 分钟重试、最多 6 次（覆盖 30 分钟）
           ok=0
@@ -177,8 +195,8 @@ jobs:
             cp -f output/report_*.png reports/
             # 只保留最近 14 天（3 张 × 14 天 = 42 张），避免仓库无限膨胀
             ls -1t reports/*.png 2>/dev/null | tail -n +43 | xargs -r rm -f
-            # 幂等标记：推送成功后这里会被提交，第二次运行看到就跳过
-            touch "reports/.sent-$(TZ=Asia/Shanghai date +%F)"
+            # 幂等标记：用与目标日一致的日期（凌晨延迟执行时 RPT_DATE 已回退昨天）
+            touch "reports/.sent-${RPT_DATE:-$(TZ=Asia/Shanghai date +%F)}"
             ls -1 reports/.sent-* 2>/dev/null | head -n -14 | xargs -r rm -f
             git add -A reports
             if git diff --cached --quiet; then
