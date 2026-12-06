@@ -205,7 +205,9 @@ jobs:
             ls -1t reports/*.png 2>/dev/null | tail -n +43 | xargs -r rm -f
             # 幂等标记：用与目标日一致的日期（凌晨延迟执行时 RPT_DATE 已回退昨天）
             touch "reports/.sent-${RPT_DATE:-$(TZ=Asia/Shanghai date +%F)}"
-            ls -1 reports/.sent-* 2>/dev/null | head -n -14 | xargs -r rm -f
+            # 按修改时间保留最近 14 个锁：ls -1 按文件名排会把 .sent-日期 锁
+            # 排到 .sent-am-日期 前面，误删刚写的新锁（12-05 漏发告警根因）
+            ls -1t reports/.sent-* 2>/dev/null | head -n -14 | xargs -r rm -f
             git add -A reports
             if git diff --cached --quiet; then
               echo "第 $i 次：远端已有这些图，无需提交"

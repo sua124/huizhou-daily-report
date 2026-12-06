@@ -164,7 +164,8 @@ jobs:
             ls -1t reports/*.png 2>/dev/null | tail -n +57 | xargs -r rm -f
             # 晨间复核用独立标记：.sent-am-日期（晚报的是 .sent-日期）
             touch "reports/.sent-am-$RPT_DATE"
-            ls -1 reports/.sent-am-* 2>/dev/null | head -n -14 | xargs -r rm -f
+            # 按修改时间保留最近 14 个锁，避免按文件名排序误删刚写的新锁
+            ls -1t reports/.sent-am-* 2>/dev/null | head -n -14 | xargs -r rm -f
             git add -A reports
             if git diff --cached --quiet; then
               echo "第 $i 次：远端已有这些图，无需提交"
