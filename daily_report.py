@@ -73,6 +73,32 @@ def pull(target_date=None, lookback=14):
     c = ModaClient()
     tgt = datetime.date.fromisoformat(target_date) if target_date else datetime.date.today()
     start = tgt - datetime.timedelta(days=lookback)
+
+    # 时间闸（2026-12-06 老板铁律）：当天营业结束前，绝不推送当天数据。
+    # 无论 schedule 还是手动 dispatch 触发，只要目标日==今天（北京）且未到打烊点，
+    # 立即拒绝出图，避免拿早市半天数据冒充全天日报。晨报复核昨天、补历史日期不受影响。
+    # 退出码 79 = 未到营业结束时间，云端识别后不重试、立即告警。
+    _now_bj = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)
+    _end_h, _end_m = (21, 30) if _now_bj.weekday() < 5 else (22, 0)
+    _close_at = _now_bj.replace(hour=_end_h, minute=_end_m, second=0, microsecond=0)
+    _early_guard = os.path.join(OUT, "_early_guard.txt")
+    if tgt.isoformat() == _now_bj.date().isoformat() and _now_bj < _close_at:
+        _why = (f"目标日 {tgt.isoformat()} 是今天，北京时间才 {_now_bj:%H:%M}，"
+                f"营业要到 {_end_h:02d}:{_end_m:02d} 才结束；按规矩当天数据打烊前不推送")
+        print(f"[严重] {_why}，拒绝出图", file=sys.stderr)
+        try:
+            os.makedirs(OUT, exist_ok=True)
+            with open(_early_guard, "w", encoding="utf-8") as f:
+                f.write(_why)
+        except Exception:
+            pass
+        raise SystemExit(79)
+    # 已过打烊点（或复核历史日期）则清掉上次残留的标记，避免误报
+    if os.path.exists(_early_guard):
+        try:
+            os.remove(_early_guard)
+        except Exception:
+            pass
     prev_day = tgt - datetime.timedelta(days=1)
 
     base_rows = {}

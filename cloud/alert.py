@@ -63,7 +63,25 @@ def main():
         except Exception:
             empty = ""
 
-    if empty:
+    # 时间闸拦截：当天营业结束前试图推当天数据，被拒（12-06 新增）
+    early = ""
+    ep2 = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                       "output", "_early_guard.txt")
+    if os.path.exists(ep2):
+        try:
+            early = open(ep2, encoding="utf-8").read().strip()
+        except Exception:
+            early = ""
+
+    if early:
+        text = (
+            f"### {LABEL}日报已拦截（营业未结束，未出图）\n\n"
+            f"- 原因：{early}\n"
+            f"- 处理：按规矩当天数据要打烊后才推，这次已主动拦下、没有发群。"
+            f"到点后定时会正常推送完整日报。\n"
+            f"- 运行记录：{link}"
+        )
+    elif empty:
         text = (
             f"### {LABEL}日报已拦截（未出图）\n\n"
             f"- 原因：{empty}\n"
