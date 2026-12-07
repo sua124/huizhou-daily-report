@@ -30,6 +30,14 @@ DEPT_DESC = {
     "其他部门": "杂项",
 }
 
+# 老板手动指定（2026-12-07）：以门店实际出品档口为准，与后台 classify_name 不一致。
+# key = 菜名前缀（getList 的 name 字段），value = 应归属部门。命中即覆盖后台分类。
+DEPT_OVERRIDE = {
+    "B41酸爽谷饲肥牛酸辣汤乌冬面": "熟食部门",
+    "B39秘制汁炭烧厚切鳗鱼黄金釜饭": "熟食部门",
+    "W葱烧鸡扒拼蟹脚饭": "综合部门",
+}
+
 
 def classify_to_dept(classify_name):
     """按 classify_name 判定部门；无法归类时归入其他部门"""
@@ -62,7 +70,14 @@ def food_dept_map(client, force=False):
             if fid is None:
                 continue
             cn = f.get("classify_name") or ""
-            m[str(fid)] = {"classify_name": cn, "dept": classify_to_dept(cn)}
+            nm = f.get("name") or ""
+            dept = classify_to_dept(cn)
+            # 老板手动指定优先（按菜名前缀命中）
+            for prefix, od in DEPT_OVERRIDE.items():
+                if nm.startswith(prefix):
+                    dept = od
+                    break
+            m[str(fid)] = {"classify_name": cn, "name": nm[:30], "dept": dept}
         if page * 500 >= int(r.get("count") or 0):
             break
         page += 1

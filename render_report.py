@@ -690,102 +690,75 @@ def build_timeout(rows, out_path, store_label="13店（正佳广场店）"):
     dn = ts.get("dine") or {}
     tk = ts.get("take") or {}
 
+    # 较昨日对比（rows 按日期升序，倒数第二条为昨日）
+    prev_ts = (rows[-2].get("timeout") or {}) if len(rows) >= 2 else {}
+
+    def _dl(cur, prev, unit, pp=False):
+        d = float(cur or 0) - float(prev or 0)
+        sg = "+" if d > 0 else ("-" if d < 0 else "±")
+        val = f"{abs(d):.2f}" if pp else f"{abs(d):.0f}"
+        return f"较昨日{sg}{val}{unit}"
+
+    # 最高时段 = 超时单数最多的时段
+    ov_slots = sorted((ts.get("peak_over") or []), key=lambda z: -z[1])
+    if ov_slots:
+        top_h, top_c = ov_slots[0]
+        top_label = f"{top_h:02d}:00–{(top_h + 1) % 24:02d}:00"
+        top_share = top_c / max(ts["timeout"], 1) * 100
+    else:
+        top_label, top_c, top_share = "—", 0, 0
+
     c.section(f"出品超时（堂食 >{thr_dine} 分 / 外卖 >{thr_take} 分）")
     c.kpi_row([
-        ("出品总道数", f"{ts['total']:,}",
-         f"堂食 {dn.get('total', 0)} · 外卖 {tk.get('total', 0)}", INK),
-        ("超时道数", f"{ts['timeout']:,}",
-         f"堂食 {dn.get('timeout', 0)} 道 · 外卖 {tk.get('timeout', 0)} 道",
+        ("出品数量(份)", f"{ts['total']:,}",
+         _dl(ts["total"], prev_ts.get("total"), "份"), INK),
+        ("超时单总数", f"{ts['timeout']:,}",
+         _dl(ts["timeout"], prev_ts.get("timeout"), "单"),
          UP if ts["timeout"] else INK),
-        ("超时率", f"{ts['rate']:.2f}%",
-         f"堂食 {dn.get('rate', 0):.2f}% · 外卖 {tk.get('rate', 0):.2f}%",
+        ("超时占比", f"{ts['rate']:.2f}%",
+         _dl(ts["rate"], prev_ts.get("rate"), "pp", pp=True),
          UP if ts["rate"] > TIMEOUT_RED else ACCENT),
-        ("平均出品时长", f"{ts['avg']:.1f} 分",
-         f"中位 {ts.get('median', 0):.1f} 分 · 最长 {ts.get('max', 0)} 分", INK),
+        ("最高时段", top_label,
+         f"{top_c}单·占{top_share:.0f}%", INK),
     ], big=False)
 
-    # 堂食 / 外卖 出品效率对比（KDS 无订单号，按渠道拆开看更有意义）
-    if dn.get("total") or tk.get("total"):
-        c.section("堂食 / 外卖 出品效率", gap=8)
-        cw = W - PAD * 2
-        x_dine, x_take = PAD + cw * 0.56, PAD + cw * 0.82
-        dr.text((x_dine, c.y), "堂食", font=F(18, True), fill=INK3, anchor="ra")
-        dr.text((x_take, c.y), "外卖", font=F(18, True), fill=INK3, anchor="ra")
-        c.y += 32
-        cmps = [
-            ("出品道数", f"{dn.get('total', 0)}", f"{tk.get('total', 0)}"),
-            ("平均出品", f"{dn.get('avg', 0):.1f} 分", f"{tk.get('avg', 0):.1f} 分"),
-            ("中位出品", f"{dn.get('median', 0):.1f} 分", f"{tk.get('median', 0):.1f} 分"),
-            ("最长出品", f"{dn.get('max', 0)} 分", f"{tk.get('max', 0)} 分"),
-            ("超时道数", f"{dn.get('timeout', 0)}", f"{tk.get('timeout', 0)}"),
-            ("超时率", f"{dn.get('rate', 0):.2f}%", f"{tk.get('rate', 0):.2f}%"),
-        ]
-        for label, a, b in cmps:
-            dr.text((PAD, c.y + 5), label, font=F(19), fill=INK2)
-            dr.text((x_dine, c.y), a, font=F(20, True), fill=INK, anchor="ra")
-            dr.text((x_take, c.y), b, font=F(20, True), fill=INK, anchor="ra")
-            dr.line([PAD, c.y + 34, W - PAD, c.y + 34], fill=LINE, width=1)
-            c.y += 38
-        c.y += 12
-
-    # 时长分布
-    bk = ts.get("buckets") or {}
-    segs = [("≤5 分", bk.get("≤5", 0), "#9FBFD9"),
-            ("6-10 分", bk.get("6-10", 0), "#5B8DB8"),
-            ("11-15 分", bk.get("11-15", 0), "#7FA8C9"),
-            ("16-20 分", bk.get("16-20", 0), "#E8A87C"),
-            (">20 分", bk.get(">20", 0), "#C0392B")]
-    tot_all = sum(v for _, v, _ in segs) or 1
-    bx, by, bw, bh = PAD, c.y + 6, W - PAD * 2, 40
-    dr.rounded_rectangle([bx, by, bx + bw, by + bh], 6, fill=CARD)
-    cx = bx
-    for name, v, color in segs:
-        seg = int(bw * v / tot_all)
-        if seg > 0:
-            dr.rectangle([cx, by, cx + seg, by + bh], fill=color)
-            cx += seg
-    ly = by + bh + 18
-    for i, (name, v, color) in enumerate(segs):
-        lx = PAD + i * ((W - PAD * 2) // 5)
-        dr.rounded_rectangle([lx, ly + 5, lx + 13, ly + 18], 2, fill=color)
-        dr.text((lx + 21, ly), f"{name}", font=F(17), fill=INK3)
-        dr.text((lx + 21, ly + 22), f"{v}", font=F(20, True), fill=INK)
-        dr.text((lx + 21, ly + 48), pct(v, tot_all), font=F(16), fill=INK3)
-    c.y = ly + 76
-
-    # TOP10
-    tops = ts.get("top") or []
-    if tops:
-        c.section("超时最久 TOP 10", gap=10)
-        c.note("出单时刻 = KDS 出餐确认时间，精确到分（按出单时间定位，非下单时间）", size=18)
-        for i, t in enumerate(tops[:10]):
-            nm = t["name"]
-            if len(nm) > 18:
-                nm = nm[:17] + "…"
-            mins = t.get("exact", t["mins"])
-            over_by = mins - (t.get("limit") or thr_dine)
-            badge_c = "#C0392B" if over_by >= 10 else ("#E8A87C" if over_by >= 5 else "#9FBFD9")
-            dr.ellipse([PAD + 4, c.y + 3, PAD + 30, c.y + 29], fill=badge_c)
-            dr.text((PAD + 17, c.y + 16), str(i + 1), font=F(16, True),
-                    fill="#FFFFFF", anchor="mm")
-            dr.text((PAD + 42, c.y + 4), nm, font=F(21), fill=INK)
-            dr.text((W - PAD - 8, c.y + 4), f"{mins:.1f} 分", font=F(22, True),
-                    fill=UP, anchor="ra")
-            serve = t.get("serve")
-            ordered = t.get("ordered")
-            if serve and ordered:
-                when = f"下单 {ordered} → 出单 {serve}"
-            elif serve:
-                when = f"出单 {serve}"
-            else:
-                hr = t.get("hour")
-                when = f"{hr:02d}:00 时段" if isinstance(hr, (int, float)) else "出单时刻未知"
-            dr.text((PAD + 42, c.y + 32),
-                    f"{t.get('kind_name', '堂食')} · {when} · 红线 {t.get('limit', thr_dine)} 分",
-                    font=F(17), fill=INK3)
-            dr.line([PAD, c.y + 58, W - PAD, c.y + 58], fill=LINE, width=1)
-            c.y += 60
-        c.y += 8
+    # 1 超时时段分布（按出品完成时间）——2026-12-07 老板参考图模板
+    if ov_slots:
+        c.section("1 超时时段分布（按出品完成时间）", gap=6)
+        c.note("按时段统计超时道数，从高到低排列；横条长度 = 该时段超时数占全天超时数的比例", size=17)
+        c.y += 4
+        hx1 = PAD
+        hx2 = PAD + 212
+        hx3 = PAD + 320
+        bar_x = PAD + 410
+        bar_w = W - PAD - bar_x
+        hy = c.y
+        dr.text((hx1, hy), "时段", font=F(18, True), fill=INK3)
+        dr.text((hx2, hy), "超时单数", font=F(18, True), fill=INK3)
+        dr.text((hx3, hy), "占比", font=F(18, True), fill=INK3)
+        dr.text((bar_x, hy), "分布", font=F(18, True), fill=INK3)
+        c.y += 34
+        maxc = ov_slots[0][1] or 1
+        tot = ts["timeout"] or 1
+        for idx, (h, cnt) in enumerate(ov_slots):
+            ry = c.y
+            slot = f"{h:02d}:00–{(h + 1) % 24:02d}:00"
+            dr.text((hx1, ry + 2), slot, font=F(20), fill=INK)
+            if idx == 0:
+                lx = hx1 + dr.textlength(slot, font=F(20)) + 12
+                dr.rounded_rectangle([lx, ry + 2, lx + 58, ry + 26], 5, fill="#FDEDEC")
+                dr.text((lx + 29, ry + 3), "高峰", font=F(16, True), fill=UP, anchor="mt")
+            dr.text((hx2, ry + 2), str(cnt), font=F(21, True),
+                    fill=UP if idx == 0 else INK2)
+            share = cnt / tot * 100
+            dr.text((hx3, ry + 2), f"{share:.0f}%", font=F(19), fill=INK2)
+            bw = max(int(bar_w * cnt / maxc), 6)
+            dr.rounded_rectangle([bar_x, ry + 4, bar_x + bar_w, ry + 24], 4, fill="#F5E6E4")
+            dr.rounded_rectangle([bar_x, ry + 4, bar_x + bw, ry + 24], 4,
+                                 fill=UP if idx == 0 else "#E8A87C")
+            dr.line([PAD, ry + 34, W - PAD, ry + 34], fill=LINE, width=1)
+            c.y += 40
+        c.note(f"共 {ts['timeout']} 单·超时记录按出品完成时间归属；同一菜品多份计1单。", size=17)
 
     # 超时菜品明细（按部门）——2026-12-07 老板定标
     # 参考样式：部门分组 + 每单具体出单时刻 + 连续2日超时标记
@@ -799,7 +772,7 @@ def build_timeout(rows, out_path, store_label="13店（正佳广场店）"):
             prev_ts = (rows[-2].get("timeout") or {})
             prev_names = {b.get("name") for b in (prev_ts.get("by_name") or [])}
 
-        c.section("超时菜品明细（按部门）", gap=10)
+        c.section("2 超时菜品明细（按部门）", gap=10)
         total_over = sum(int(b.get("cnt", 0)) for b in bn) or 1
         # 列位置：菜名起 PAD；单数/最长/出品时间靠右三段
         x_cnt = W - PAD - 250
@@ -860,31 +833,6 @@ def build_timeout(rows, out_path, store_label="13店（正佳广场店）"):
                 dr.line([PAD, c.y + 32, W - PAD, c.y + 32], fill=LINE, width=1)
                 c.y += 38
             c.y += 12
-
-    # 出品时段分布（按出单时间分桶，全部出品道数，超时部分标红）
-    peak = ts.get("peak") or []
-    over_map = dict(ts.get("peak_over") or [])
-    if peak:
-        c.section("出品时段分布", gap=10)
-        c.note("柱高 = 该时段出品道数（按出单时间），红色段为其中超时的道数", size=18)
-        pmax = max(v for _, v in peak) or 1
-        base = c.y + 20
-        slot = (W - PAD * 2) / max(len(peak), 1)
-        bar_w = min(slot * 0.62, 46)
-        for i, (h, v) in enumerate(peak):
-            cx = PAD + i * slot + slot / 2
-            hbar = max(int(130 * v / pmax), 3)
-            top = base + 150 - hbar
-            dr.rounded_rectangle([cx - bar_w / 2, top, cx + bar_w / 2, base + 150],
-                                 3, fill="#A9C4DC")
-            ov = over_map.get(h, 0)
-            if ov:
-                oh = max(int(130 * ov / pmax), 6)
-                dr.rounded_rectangle([cx - bar_w / 2, base + 150 - oh,
-                                      cx + bar_w / 2, base + 150], 3, fill=UP)
-            dr.text((cx, top - 22), str(v), font=F(16, True), fill=INK, anchor="ma")
-            dr.text((cx, base + 158), f"{h}时", font=F(15), fill=INK3, anchor="ma")
-        c.y = base + 196
 
     # 传菜超时（老板指定：与后台「传菜统计」同口径，只列 3 分钟以上传菜数量）
     dv = last.get("delivery") or {}
