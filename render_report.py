@@ -787,25 +787,79 @@ def build_timeout(rows, out_path, store_label="13店（正佳广场店）"):
             c.y += 60
         c.y += 8
 
-    # 高频超时菜品
+    # 超时菜品明细（按部门）——2026-12-07 老板定标
+    # 参考样式：部门分组 + 每单具体出单时刻 + 连续2日超时标记
     bn = ts.get("by_name") or []
     if bn:
-        c.section("高频超时菜品", gap=10)
-        col_w = (W - PAD * 2) // 2
-        for idx, b in enumerate(bn[:6]):
-            col, row_i = idx % 2, idx // 2
-            rx, ry = PAD + col * col_w, c.y + row_i * 40
-            nm = b["name"]
-            if len(nm) > 10:
-                nm = nm[:9] + "…"
-            dr.text((rx, ry), nm, font=F(19), fill=INK)
-            dr.text((rx + col_w - 210, ry), f"{b['cnt']} 道", font=F(18),
-                    fill=INK3, anchor="ra")
-            dr.text((rx + col_w - 130, ry), f"均{b['avg']:.1f}", font=F(18),
+        from food_dept import DEPT_ORDER, DEPT_DESC
+        # 前一日的超时菜品名集合（用于"连续2日超时"标记）；rows 按日期升序，
+        # last 是目标日，取倒数第二条。
+        prev_names = set()
+        if len(rows) >= 2:
+            prev_ts = (rows[-2].get("timeout") or {})
+            prev_names = {b.get("name") for b in (prev_ts.get("by_name") or [])}
+
+        c.section("超时菜品明细（按部门）", gap=10)
+        total_over = sum(int(b.get("cnt", 0)) for b in bn) or 1
+        # 列位置：菜名起 PAD；单数/最长/出品时间靠右三段
+        x_cnt = W - PAD - 250
+        x_max = W - PAD - 150
+        x_serve = W - PAD - 8
+
+        for dept in DEPT_ORDER:
+            items = [b for b in bn if b.get("dept") == dept]
+            if not items:
+                continue
+            d_cnt = sum(int(b.get("cnt", 0)) for b in items)
+            share = d_cnt / total_over * 100
+            # 部门标题栏（浅底）
+            dr.rounded_rectangle([PAD, c.y, W - PAD, c.y + 40], 6, fill="#EEF2F6")
+            dr.text((PAD + 12, c.y + 7), dept, font=F(22, True), fill=ACCENT)
+            nx = PAD + 12 + dr.textlength(dept, font=F(22, True)) + 10
+            dr.text((nx, c.y + 10), f"（{DEPT_DESC.get(dept, '')}）", font=F(17), fill=INK3)
+            dr.text((W - PAD - 12, c.y + 8),
+                    f"— {d_cnt} 单 · 占 {share:.0f}%", font=F(19, True),
                     fill=INK2, anchor="ra")
-            dr.text((rx + col_w - 10, ry), f"最长 {b['max']} 分",
-                    font=F(18, True), fill=UP, anchor="ra")
-        c.y += ((len(bn[:6]) + 1) // 2) * 40 + 16
+            c.y += 48
+
+            # 表头
+            dr.text((PAD + 6, c.y), "菜品", font=F(17, True), fill=INK3)
+            dr.text((x_cnt, c.y), "超时单数", font=F(17, True), fill=INK3, anchor="ra")
+            dr.text((x_max, c.y), "最长用时", font=F(17, True), fill=INK3, anchor="ra")
+            dr.text((x_serve, c.y), "出品时间", font=F(17, True), fill=INK3, anchor="ra")
+            c.y += 30
+
+            for b in items:
+                nm = b["name"]
+                # 连续2日超时标记
+                twice = nm in prev_names
+                # 菜名可用宽度（给红标留位置）
+                name_max = 250 if twice else 400
+                if len(nm) > 18:
+                    nm_show = nm[:17] + "…"
+                else:
+                    nm_show = nm
+                dr.text((PAD + 6, c.y + 1), nm_show, font=F(19), fill=INK)
+                if twice:
+                    bx = PAD + 6 + dr.textlength(nm_show, font=F(19)) + 10
+                    dr.rounded_rectangle([bx, c.y + 2, bx + 108, c.y + 26], 6,
+                                         fill="#FDEDEC")
+                    dr.text((bx + 54, c.y + 4), "连续2日超时", font=F(15, True),
+                            fill=UP, anchor="mt")
+                dr.text((x_cnt, c.y + 1), f"{b['cnt']}", font=F(20, True),
+                        fill=INK2, anchor="ra")
+                dr.text((x_max, c.y + 1), f"{b['max']:.0f}分", font=F(19, True),
+                        fill=UP, anchor="ra")
+                # 出品时间列表（逐单，HH:MM / HH:MM）
+                serves = b.get("serves") or []
+                serve_txt = " / ".join(serves) if serves else "—"
+                if len(serve_txt) > 22:
+                    serve_txt = serve_txt[:21] + "…"
+                dr.text((x_serve, c.y + 1), serve_txt, font=F(17),
+                        fill=INK2, anchor="ra")
+                dr.line([PAD, c.y + 32, W - PAD, c.y + 32], fill=LINE, width=1)
+                c.y += 38
+            c.y += 12
 
     # 出品时段分布（按出单时间分桶，全部出品道数，超时部分标红）
     peak = ts.get("peak") or []

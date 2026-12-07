@@ -177,16 +177,36 @@ def timeout_stats(ds, store_id=42, with_hour=True, client=None):
     over = sorted((i for i in items if i["over"]), key=lambda i: -i["exact"])
 
     # 超时菜品聚合（同名合并）
-    agg = defaultdict(lambda: {"cnt": 0, "max": 0, "sum": 0})
+    # 2026-12-07 老板定标：明细按部门分组，每道菜列出每单的具体出单时刻。
+    # hence agg 额外收集 serves（逐单出单时间）+ food_ids + dept。
+    try:
+        from food_dept import food_dept_map
+        _c = client or ModaClient()
+        fmap = food_dept_map(_c)
+    except Exception:
+        fmap = {}
+    agg = defaultdict(lambda: {"cnt": 0, "max": 0, "sum": 0, "serves": [],
+                               "food_ids": set(), "dept": "其他部门"})
     for i in over:
         a = agg[i["name"]]
         a["cnt"] += 1
         a["sum"] += i["exact"]
         a["max"] = max(a["max"], i["exact"])
+        sv = i.get("serve")
+        if sv:
+            a["serves"].append(sv)
+        if i.get("food_id") is not None:
+            a["food_ids"].add(str(i["food_id"]))
+        if a["dept"] == "其他部门" and i.get("food_id") is not None:
+            meta = fmap.get(str(i["food_id"])) or {}
+            if meta.get("dept"):
+                a["dept"] = meta["dept"]
     by_name = sorted(
         ({"name": k, "cnt": v["cnt"], "max": round(v["max"], 1),
-          "avg": round(v["sum"] / v["cnt"], 1)} for k, v in agg.items()),
-        key=lambda z: (-z["max"], -z["cnt"]),
+          "avg": round(v["sum"] / v["cnt"], 1),
+          "serves": sorted(v["serves"]), "dept": v["dept"]}
+         for k, v in agg.items()),
+        key=lambda z: (-z["cnt"], -z["max"]),
     )
 
     # 时段分布：peak = 全部出品道数，peak_over = 其中超时的道数
@@ -234,7 +254,7 @@ def timeout_stats(ds, store_id=42, with_hour=True, client=None):
              "order_id": None, "created": "", "delivered": ""}
             for i in over[:10]
         ],
-        "by_name": by_name[:6],
+        "by_name": by_name,  # 全量超时菜，渲染层按部门分组展示（不再截断 6 道）
         "peak": sorted(all_peak.items()),
         "peak_over": sorted(over_peak.items()),
         "excluded": dropped,
