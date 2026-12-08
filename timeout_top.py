@@ -38,6 +38,16 @@ DINE_LIMIT_MIN = 20      # 堂食
 TAKE_LIMIT_MIN = 15      # 外卖
 DINE = 1
 
+# 传菜产品（火牛寿司）单独红线：老板 2026-12-07 指定超 10 分钟即算超时
+try:
+    from food_dept import is_chuancai, CHUANCAI_LIMIT_MIN, dept_of_name
+except Exception:
+    def is_chuancai(name):
+        return False
+    CHUANCAI_LIMIT_MIN = 10
+    def dept_of_name(name):
+        return "综合部门"
+
 KIND_NAME = {1: "堂食", 2: "小程序外卖", 4: "美团", 5: "京东", 6: "饿了么"}
 
 # 这些菜品因制作工艺特殊（现熬粥、现包）本来就慢，计入会长期霸榜
@@ -48,7 +58,10 @@ def _excluded(name):
     return any(k in (name or "") for k in EXCLUDE_KEYWORDS)
 
 
-def _limit(ot):
+def _limit(ot, name=""):
+    # 传菜产品（火牛寿司）优先用 10 分钟红线，其余按订单类型
+    if is_chuancai(name):
+        return CHUANCAI_LIMIT_MIN
     return DINE_LIMIT_MIN if ot == DINE else TAKE_LIMIT_MIN
 
 
@@ -125,7 +138,7 @@ def pull_kds(ds, store_id=42, with_hour=True, client=None):
             "order_type": ot,
             "kind": _kind(ot),
             "kind_name": KIND_NAME.get(ot, f"其他({ot})"),
-            "limit": _limit(ot),
+            "limit": _limit(ot, name),
             "secs": secs,
             "mins": int(round(mins)),
             "exact": round(mins, 1),
@@ -133,7 +146,7 @@ def pull_kds(ds, store_id=42, with_hour=True, client=None):
             "hour": sv.get("hour"),
             "serve": sv.get("serve"),
             "ordered": sv.get("ordered"),
-            "over": secs > _limit(ot) * 60,
+            "over": secs > _limit(ot, name) * 60,
         })
     return items, dropped
 
@@ -177,16 +190,9 @@ def timeout_stats(ds, store_id=42, with_hour=True, client=None):
     over = sorted((i for i in items if i["over"]), key=lambda i: -i["exact"])
 
     # 超时菜品聚合（同名合并）
-    # 2026-12-07 老板定标：明细按部门分组，每道菜列出每单的具体出单时刻。
-    # hence agg 额外收集 serves（逐单出单时间）+ food_ids + dept。
-    try:
-        from food_dept import food_dept_map
-        _c = client or ModaClient()
-        fmap = food_dept_map(_c)
-    except Exception:
-        fmap = {}
-    agg = defaultdict(lambda: {"cnt": 0, "max": 0, "sum": 0, "serves": [],
-                               "food_ids": set(), "dept": "其他部门"})
+    # 2026-12-07 老板二次定标：明细按 4 部门分组，部门按菜名编码前缀判定（见 food_dept）。
+    # 每道菜列出每单的具体出单时刻，故 agg 额外收集 serves（逐单出单时间）。
+    agg = defaultdict(lambda: {"cnt": 0, "max": 0, "sum": 0, "serves": []})
     for i in over:
         a = agg[i["name"]]
         a["cnt"] += 1
@@ -195,16 +201,11 @@ def timeout_stats(ds, store_id=42, with_hour=True, client=None):
         sv = i.get("serve")
         if sv:
             a["serves"].append(sv)
-        if i.get("food_id") is not None:
-            a["food_ids"].add(str(i["food_id"]))
-        if a["dept"] == "其他部门" and i.get("food_id") is not None:
-            meta = fmap.get(str(i["food_id"])) or {}
-            if meta.get("dept"):
-                a["dept"] = meta["dept"]
     by_name = sorted(
         ({"name": k, "cnt": v["cnt"], "max": round(v["max"], 1),
           "avg": round(v["sum"] / v["cnt"], 1),
-          "serves": sorted(v["serves"]), "dept": v["dept"]}
+          "serves": sorted(v["serves"]),
+          "dept": dept_of_name(k)}   # 部门按菜名实时判定，不依赖缓存 classify_name
          for k, v in agg.items()),
         key=lambda z: (-z["cnt"], -z["max"]),
     )
