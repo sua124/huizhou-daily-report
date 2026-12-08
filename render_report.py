@@ -834,6 +834,48 @@ def build_timeout(rows, out_path, store_label="13店（正佳广场店）"):
                 c.y += 38
             c.y += 12
 
+    # 两款火牛寿司传菜出品超时 TOP5（老板 2026-12-08 指定：12.5 传菜记录，超 10 分钟）
+    # 注意：这两道菜不走 KDS，kdsStatis 里 0 条，故单独成板块；末尾「上菜超时」板块保持原样。
+    fs = last.get("fire_sushi") or {}
+    c.section("3 两款火牛寿司传菜出品超时 TOP5", gap=12)
+    if fs.get("over"):
+        c.note(f"共 {fs['over']} / {fs['total']} 份超 {fs.get('limit', 10):.0f} 分钟"
+               f"（S33 / SS2 两款）· 时长 = 下单 → 传菜 · 数据源：12.5 传菜记录", size=17)
+        x_order = W - PAD - 430
+        x_min = W - PAD - 230
+        x_time = W - PAD - 8
+        hy = c.y + 4
+        dr.text((PAD + 6, hy), "菜品", font=F(17, True), fill=INK3)
+        dr.text((x_order, hy), "订单号", font=F(17, True), fill=INK3, anchor="ra")
+        dr.text((x_min, hy), "超时时长", font=F(17, True), fill=INK3, anchor="ra")
+        dr.text((x_time, hy), "下单 → 传菜", font=F(17, True), fill=INK3, anchor="ra")
+        c.y += 34
+        for i, z in enumerate(fs["top"]):
+            nm = z["name"]
+            # 去掉尾部规格括号（(1块) / （1人份）等），让两款菜名完整显示
+            nm = nm.split("(")[0].split("（")[0].strip()
+            if len(nm) > 20:
+                nm = nm[:19] + "…"
+            badge_c = UP if i < 3 else INK3
+            dr.ellipse([PAD + 4, c.y + 2, PAD + 28, c.y + 26], fill=badge_c)
+            dr.text((PAD + 16, c.y + 14), str(i + 1), font=F(14, True),
+                    fill="#FFFFFF", anchor="mm")
+            dr.text((PAD + 42, c.y + 1), nm, font=F(19), fill=INK)
+            sn = str(z.get("order_sn") or "")
+            dr.text((x_order, c.y + 1), sn[-8:] if len(sn) > 8 else sn,
+                    font=F(17), fill=INK2, anchor="ra")
+            dr.text((x_min, c.y + 1), f"{z['mins']:.1f}分", font=F(21, True),
+                    fill=UP, anchor="ra")
+            dr.text((x_time, c.y + 1), f"{z.get('ordered', '')} → {z.get('delivered', '')}",
+                    font=F(18), fill=INK2, anchor="ra")
+            dr.line([PAD, c.y + 34, W - PAD, c.y + 34], fill=LINE, width=1)
+            c.y += 40
+        c.y += 10
+    else:
+        c.note(f"今日两款火牛寿司共 {fs.get('total', 0)} 份，无超 "
+               f"{fs.get('limit', 10):.0f} 分钟记录 · 数据源：12.5 传菜记录", size=18)
+        c.y += 8
+
     # 传菜超时（老板指定：与后台「传菜统计」同口径，只列 3 分钟以上传菜数量）
     dv = last.get("delivery") or {}
     if dv.get("total"):
@@ -871,7 +913,9 @@ def build_timeout(rows, out_path, store_label="13店（正佳广场店）"):
          f"（制作工艺特殊，计入会失真）") if ts.get("excluded") else "",
         f"传菜口径：出品完成 → 上桌，超 {LATE_MIN} 分钟计为超时，按菜品列 3 分钟以上传菜数量"
         "（与后台「传菜统计」一致）",
-        "数据源：摩打后台 · 出品统计（kdsStatis）/ 传菜统计（deliverStatistics）",
+        "火牛寿司（S33/SS2）：12.5 传菜记录口径，下单 → 传菜超 10 分钟计超时，列 TOP5",
+        "数据源：摩打后台 · 出品统计（kdsStatis）/ 传菜统计（deliverStatistics）"
+        " / 传菜记录（deliverRecord）",
         f"生成时间 {datetime.datetime.now():%Y-%m-%d %H:%M}",
     ])
     return c.save(out_path)

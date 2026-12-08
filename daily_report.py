@@ -12,6 +12,7 @@ from channel_stats import channel_stats
 from send_detail import pull_send_detail
 from discount_detail import pull_discount_detail
 from timeout_top import timeout_stats
+from fire_sushi import fire_sushi_top
 from delivery_late import delivery_stats
 from sale_operate import pull_sale_operate
 from loss import pull_loss, loss_top5
@@ -219,6 +220,13 @@ def pull(target_date=None, lookback=14):
                 kd = pull_sale_operate(c, ds, STORE_ID)
             except Exception:
                 pass
+        # 火牛寿司传菜出品超时 TOP5（老板 2026-12-08：12.5 传菜记录，超 10 分钟，仅目标日拉）
+        fs = {"total": 0, "over": 0, "limit": 10, "top": []}
+        if is_tgt:
+            try:
+                fs = fire_sushi_top(ds, STORE_ID, client=c)
+            except Exception:
+                pass
         # 传菜超时（出品→上桌>3分，按菜品列 3 分钟以上数量；与后台传菜统计同口径，仅目标日拉）
         dv = {"total": 0, "late": 0, "rate": 0, "by_name": []}
         if is_tgt:
@@ -290,6 +298,7 @@ def pull(target_date=None, lookback=14):
             "discount_qty": dd.get("qty", 0),
             "discount_tables": len(dd.get("by_table") or []),
             "timeout": ts,
+            "fire_sushi": fs,
             "delivery": dv,
             "member": mb,
             "sale": kd,
