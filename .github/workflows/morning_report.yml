@@ -165,12 +165,16 @@ jobs:
             git reset -q --hard origin/main
             mkdir -p reports
             cp -f output/report_*.png reports/
-            # 只保留最近 14 天，避免仓库无限膨胀
-            ls -1t reports/*.png 2>/dev/null | tail -n +57 | xargs -r rm -f
+            # 只保留最近 14 天，避免仓库无限膨胀。
+            # 2026-12-09 改按文件名日期排序（字典序=时间序），避免 mtime 相同误删当天图。
+            ls -1 reports/report_*.png 2>/dev/null | sort -r | tail -n +57 | xargs -r rm -f
             # 晨间复核用独立标记：.sent-am-日期（晚报的是 .sent-日期）
             touch "reports/.sent-am-$RPT_DATE"
-            # 按修改时间保留最近 14 个锁，避免按文件名排序误删刚写的新锁
-            ls -1t reports/.sent-am-* 2>/dev/null | head -n -14 | xargs -r rm -f
+            # 清理旧晨报锁：只保留最近 20 个。
+            # 2026-12-09 修致命 bug：原来 `ls -1t | head -n -14` 靠 mtime 排序，
+            # 但 runner 全新 checkout 时所有文件 mtime 几乎相同 → 排序失效、误删当天锁，
+            # 下一个 run 查不到锁就重复发群。改用锁名里的日期排序（与 mtime 无关）。
+            ls -1 reports/.sent-am-* 2>/dev/null | sort -r | tail -n +21 | xargs -r rm -f
             git add -A reports
             if git diff --cached --quiet; then
               echo "第 $i 次：远端已有这些图，无需提交"

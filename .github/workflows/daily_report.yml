@@ -220,13 +220,19 @@ jobs:
             git reset -q --hard origin/main
             mkdir -p reports
             cp -f output/report_*.png reports/
-            # 只保留最近 14 天（3 张 × 14 天 = 42 张），避免仓库无限膨胀
-            ls -1t reports/*.png 2>/dev/null | tail -n +43 | xargs -r rm -f
+            # 只保留最近 14 天，避免仓库无限膨胀。
+            # 2026-12-09 改按文件名日期排序（report_YYYY-MM-DD_..，字典序=时间序）：
+            # 原来 `ls -1t` 靠 mtime，全新 checkout 下 mtime 全相同，可能误删当天图→CDN 404。
+            ls -1 reports/report_*.png 2>/dev/null | sort -r | tail -n +43 | xargs -r rm -f
             # 幂等标记：用与目标日一致的日期（凌晨延迟执行时 RPT_DATE 已回退昨天）
             touch "reports/.sent-${RPT_DATE:-$(TZ=Asia/Shanghai date +%F)}"
-            # 按修改时间保留最近 14 个锁：ls -1 按文件名排会把 .sent-日期 锁
-            # 排到 .sent-am-日期 前面，误删刚写的新锁（12-05 漏发告警根因）
-            ls -1t reports/.sent-* 2>/dev/null | head -n -14 | xargs -r rm -f
+            # 清理旧锁：只保留最近 20 个晚报锁（.sent-YYYY-MM-DD）。
+            # 2026-12-09 修致命 bug：原来 `ls -1t | head -n -14` 靠“修改时间”排序，
+            # 但 runner 每次全新 checkout，所有文件 mtime 几乎相同 → 排序失效，
+            # 会把刚写的当天锁误删！锁一没，下一个 run 就查不到、重复发群（当晚就重发了一次）。
+            # 改用“锁名里的日期”排序（YYYY-MM-DD 字典序=时间序，与 mtime 无关），
+            # 且只数晚报锁（-am- 晨报锁归晨报 workflow 自己清，互不干扰）。
+            ls -1 reports/.sent-2* 2>/dev/null | grep -v '\.sent-am-' | sort -r | tail -n +21 | xargs -r rm -f
             git add -A reports
             if git diff --cached --quiet; then
               echo "第 $i 次：远端已有这些图，无需提交"
