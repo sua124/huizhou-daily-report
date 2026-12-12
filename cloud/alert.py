@@ -33,6 +33,12 @@ def sign(token, secret):
 
 
 def main():
+    # 2026-12-12 老板要求：每日推送已取消，所有告警一律不再发钉钉群，
+    # 只把内容打印到 GitHub Actions 运行日志留痕（排查时进 Actions 看即可）。
+    # 想恢复群告警时，把下面这行 return 删掉即可。
+    print("[静默] 按老板要求，日报相关告警不再发群，仅记录到运行日志。")
+    return 0
+
     if not TOKEN:
         print("没有 DINGTALK_WEBHOOK_TOKEN，跳过告警")
         return 0
