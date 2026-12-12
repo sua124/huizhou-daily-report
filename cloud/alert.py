@@ -73,23 +73,16 @@ def main():
         except Exception:
             early = ""
 
-    if early:
-        text = (
-            f"### {LABEL}日报已拦截（营业未结束，未出图）\n\n"
-            f"- 原因：{early}\n"
-            f"- 处理：按规矩当天数据要打烊后才推，这次已主动拦下、没有发群。"
-            f"到点后定时会正常推送完整日报。\n"
-            f"- 运行记录：{link}"
-        )
-    elif empty:
-        text = (
-            f"### {LABEL}日报已拦截（未出图）\n\n"
-            f"- 原因：{empty}\n"
-            f"- 处理：已主动拒绝出图，避免空日报发到群里。数据结算完成后会随下一次"
-            f"定时自动补上；如需立即补发可让小的手动跑。\n"
-            f"- 运行记录：{link}"
-        )
-    elif missing:
+    # 2026-12-12 老板要求：时间闸/空数据闸这类"主动拦截、到点自动补"的
+    # 正常保护，不再往群里发通知（GitHub 延迟到白天反复撞闸会刷屏，老板一天
+    # 要手动撤回好几次）。只在 GitHub 运行日志留痕，方便排查；真故障照旧告警。
+    if early or empty:
+        why = (f"时间闸拦截（营业未结束）：{early}" if early
+               else f"空数据闸拦截（数据未结算）：{empty}")
+        print(f"[静默] {why}。属正常保护，按老板要求不发群告警；到点会自动补推。")
+        return 0
+
+    if missing:
         text = (
             f"### {LABEL}日报有图片未确认送达\n\n"
             f"- 日期：{today}\n"
